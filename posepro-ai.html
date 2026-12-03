@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PosePro AI</title>
+<style>
+:root{--bg:#f4f4f6;--fg:#15151a;--card:#fff;--mut:#6b6b78;--acc:#7c3aed;--ok:#16a34a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e0e12;--fg:#f2f2f6;--card:#1b1b22;--mut:#9a9aa8;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e0e12;--fg:#f2f2f6;--card:#1b1b22;--mut:#9a9aa8;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+#stage{position:relative;flex:1;min-height:0;background:#000;overflow:hidden}
+video{width:100%;height:100%;object-fit:cover}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;text-align:center;padding:24px}
+button{font:inherit;border:0;border-radius:12px;padding:10px 16px;background:var(--acc);color:#fff;cursor:pointer}
+.top{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;gap:6px}
+.top button{background:rgba(0,0,0,.55);padding:8px 12px;font-size:13px}
+#tilt{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;border-radius:20px;padding:5px 12px;font-size:12px;white-space:nowrap}
+#tilt.ok{background:var(--ok)}
+#cd{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:96px;color:#fff;text-shadow:0 2px 12px #000}
+#panel{background:var(--bg);padding:8px 10px 6px}
+#tip{background:var(--card);border-radius:14px;padding:10px 12px;font-size:13px;line-height:1.4}
+#tip b{font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chips span{background:var(--bg);border-radius:8px;padding:3px 8px;font-size:12px;color:var(--mut)}
+#list{display:flex;gap:8px;overflow-x:auto;padding:8px 0}
+.pc{flex:0 0 64px;text-align:center;font-size:11px;color:var(--mut);cursor:pointer}
+.pc svg{width:64px;height:76px;background:var(--card);border-radius:12px;border:2px solid transparent}
+.pc.on svg{border-color:var(--acc)}
+.pc.on{color:var(--fg)}
+#bar{display:flex;align-items:center;justify-content:space-between;padding:2px 14px 6px}
+#shot{width:68px;height:68px;border-radius:50%;background:#fff;border:5px solid var(--acc);padding:0}
+.sm{background:var(--card);color:var(--fg);padding:10px 12px;font-size:13px}
+#coach{display:none;position:absolute;top:52px;left:8px;right:8px;max-height:45%;overflow:auto;background:rgba(0,0,0,.68);color:#fff;border-radius:12px;padding:8px 10px;font-size:12px;line-height:1.5}
+#coach button{margin:6px 6px 0 0;padding:6px 10px;font-size:12px}
+.alt{background:var(--acc);color:#fff;border-radius:12px;padding:10px 16px;cursor:pointer}
+#fl{display:flex;gap:6px;overflow-x:auto;padding-top:8px}
+.fc{flex:0 0 auto;background:var(--card);color:var(--mut);border-radius:16px;padding:5px 12px;font-size:12px;cursor:pointer}
+.fc.on{background:var(--acc);color:#fff}
+#res{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#fff;z-index:9;padding:12px}
+#res img{max-width:100%;max-height:78%;border-radius:12px}
+</style></head><body>
+<div id="stage">
+<video id="v" autoplay playsinline muted></video>
+<svg id="ov"></svg>
+<div class="top"><button id="flip">🔄 Flip</button><button id="gridb">▦ Grid</button><button id="ghost">👤 Guide</button><button id="coachb">✨ Coach</button></div>
+<div id="tilt">Tilt: enable ↓</div>
+<div id="coach"></div><div id="cd"></div>
+<div id="msg"><div style="font-size:42px">📸</div><div><b>PosePro</b><br>Pick a pose, line yourself up with the outline, match the camera angle.</div><button id="start">Start live camera</button><label class="alt">📷 Open phone camera<input id="nat" type="file" accept="image/*" capture="environment" hidden></label><button id="guideonly" style="background:#444">Just show pose guide</button><small id="err"></small></div>
+</div>
+<div id="panel">
+<div id="tip"></div>
+<div id="fl"></div><div id="list"></div>
+<div id="bar"><button class="sm" id="tilton">📐 Tilt guide</button><button id="shot" aria-label="Capture"></button><button class="sm" id="timer">⏱ 3s: off</button></div>
+</div>
+<div id="res"><img id="pic" alt="Captured photo"><div style="font-size:13px">Long-press the photo to save it</div><button id="close">Back</button></div>
+<canvas id="cv" hidden></canvas>
+<script>
+// joints: head,neck,sL,sR,eL,eR,hL,hR,pL,pR,kL,kR,fL,fR  (viewBox 100x200)
+const base={h:[50,28],n:[50,42],sL:[36,48],sR:[64,48],eL:[32,75],eR:[68,75],hL:[33,100],hR:[67,100],pL:[43,105],pR:[57,105],kL:[42,145],kR:[58,145],fL:[42,185],fR:[58,185]};
+const P=(o)=>Object.assign({},base,o);
+const SIT={n:[50,62],h:[50,48],sL:[36,68],sR:[64,68],eL:[30,92],eR:[70,92],hL:[38,112],hR:[62,112],pL:[44,125],pR:[56,125],kL:[28,140],kR:[72,140],fL:[30,185],fR:[70,185]};
+const POSES=[
+{n:"Classic",vb:"0 0 100 200",j:P({}),cam:{h:"Chest height",t:"Level",d:"2–3 m",deg:0},tip:"Weight on one leg, other foot slightly forward. Shoulders relaxed, chin slightly down."},
+{n:"Hand on hip",vb:"0 0 100 200",j:P({eR:[78,78],hR:[60,104]}),cam:{h:"Waist–chest",t:"Tilt up a bit",d:"2.5 m",deg:5},tip:"Hand on hip, elbow pushed out — makes waist look sharper. Slight body turn (45°) looks slimmer."},
+{n:"Walking",vb:"0 0 100 200",j:P({kL:[38,146],fL:[30,186],kR:[63,142],fR:[70,180],eL:[28,72],hL:[26,98],eR:[72,78],hR:[74,102]}),cam:{h:"Waist height",t:"Slight low angle",d:"3 m",deg:6},tip:"Mid-step, look away or at the camera, arms swing naturally. Shoot burst mode and pick the best frame."},
+{n:"Pockets",vb:"0 0 100 200",j:P({eL:[30,76],hL:[41,101],eR:[70,76],hR:[59,101],kL:[44,145],fL:[40,185],kR:[58,146],fR:[64,184]}),cam:{h:"Chest height",t:"Level",d:"2 m",deg:0},tip:"Thumbs out of pockets, one knee soft. Super easy casual look. Smile with eyes."},
+{n:"Over shoulder",vb:"0 0 100 200",j:P({h:[56,28],eR:[74,42],hR:[58,22],eL:[30,76],hL:[34,101]}),cam:{h:"Eye level",t:"Level",d:"2 m",deg:0},tip:"Turn your back ~45°, look back over the shoulder, one hand touching hair. Great for candid vibe."},
+{n:"Leg cross",vb:"0 0 100 200",j:P({fR:[44,185],kR:[52,146],fL:[58,184],kL:[46,146],eL:[30,74],hL:[36,100]}),cam:{h:"Chest height",t:"Slight low angle",d:"3 m",deg:6},tip:"Cross one ankle over the other and lean slightly on a wall. Gives long legs + relaxed feel."},
+{n:"Sitting",vb:"0 40 100 160",j:P({n:[50,62],h:[50,48],sL:[36,68],sR:[64,68],eL:[30,92],eR:[70,92],hL:[38,112],hR:[62,112],pL:[44,125],pR:[56,125],kL:[28,140],kR:[72,140],fL:[30,185],fR:[70,185]}),cam:{h:"Knee–waist height",t:"Level",d:"2 m",deg:0},tip:"Sit on the edge of the seat, straight back, lean forward a little. Don’t slouch — angle knees away from camera."},
+{n:"Portrait",vb:"15 5 70 90",j:P({eL:[30,70],hL:[44,35],eR:[70,70],hR:[62,100]}),cam:{h:"Slightly above eyes",t:"Tilt down ~15°",d:"0.5–1 m",deg:-15},tip:"Selfie/portrait: hold phone slightly above eye level, tilt chin down a little, turn face 20° to show best side. Soft light from front or window."},
+{n:"Mirror full",m:1,vb:"0 0 100 200",ph:[52,62],j:P({eR:[70,72],hR:[53,64],eL:[30,76],hL:[41,101],kL:[43,146],fL:[38,185],kR:[60,145],fR:[64,184]}),cam:{h:"Chest height",t:"Tilt down ~10°",d:"1.5–2 m from mirror",deg:-10},tip:"Back camera, clean mirror, flash off. Hold phone at chest, cover your face or look at the phone. Pop one hip and step back to fit the full outfit."},
+{n:"Mirror face-cover",m:1,vb:"0 0 100 200",ph:[50,30],j:P({h:[50,30],eR:[68,42],hR:[52,32],eL:[30,76],hL:[42,100]}),cam:{h:"Face level",t:"Level",d:"1 m",deg:0},tip:"Phone hides your face: aesthetic, mysterious look. Other hand in pocket or on hip, slight body turn."},
+{n:"Mirror waist-up",m:1,vb:"10 10 80 110",ph:[56,56],j:P({eR:[72,68],hR:[58,58],eL:[30,72],hL:[40,92]}),cam:{h:"Chin–chest height",t:"Tilt down ~8°",d:"1 m",deg:-8},tip:"Great for gym or closet mirrors. Phone near chest, chin slightly down, look at the screen not the lens. Keep window light behind the phone."},
+{n:"☕ Sip",vb:"0 40 100 160",ph:[54,62],j:P({...SIT,eR:[66,82],hR:[54,62]}),cam:{h:"Table height",t:"Slight high angle",d:"1–1.5 m",deg:-8},tip:"Hold the cup near your chin, eyes down or away. Cozy, candid feel. Shoot across the table with window light on one side."},
+{n:"☕ Laugh",vb:"0 40 100 160",j:P({...SIT,h:[54,48],eR:[64,86],hR:[54,58]}),cam:{h:"Eye level",t:"Level",d:"1.5 m",deg:0},tip:"Rest your chin on your hand, tilt your head and laugh at something off-camera. Ask a friend to say something funny: real laughs look best."},
+{n:"☕ Window",vb:"0 40 100 160",j:P({...SIT,h:[60,48],eL:[34,95],hL:[48,112],eR:[66,95],hR:[54,112]}),cam:{h:"Eye level",t:"Level",d:"1.5 m",deg:0},tip:"Sit sideways to the window, look outside, hands around the cup. Side light makes skin glow."},
+{n:"🎉 Cheers",vb:"0 0 100 200",ph:[78,26],j:P({eR:[76,52],hR:[78,30],eL:[30,76],hL:[38,101]}),cam:{h:"Chest height",t:"Level",d:"2 m",deg:0},tip:"Raise your glass toward the camera with a big smile. Turn flash off, use night mode if it’s dark, and hold still for a second."},
+{n:"🎉 Dance",vb:"0 0 100 200",j:P({eL:[28,45],hL:[26,20],eR:[72,45],hR:[74,20],kL:[40,140],kR:[62,140],fL:[30,185],fR:[70,185]}),cam:{h:"Waist height",t:"Slight low angle",d:"2 m",deg:6},tip:"Both arms up, hips moving. Use burst or video and pick the best frame. A slight low angle makes you look taller."},
+{n:"👯 Duo",vb:"-10 0 120 200",g:[[-24,0],[24,1]],j:P({eR:[74,76],hR:[84,60],eL:[30,76],hL:[34,101]}),cam:{h:"Chest height",t:"Level",d:"2 m",deg:0},tip:"Stand close, arm around each other’s back, heads tilted slightly toward each other. Both look at the lens or both look away."},
+{n:"👯 Trio",vb:"-30 0 160 200",g:[[-36,0],[0,1],[36,1]],j:P({eR:[76,66],hR:[88,58],eL:[28,70],hL:[18,60]}),cam:{h:"Chest height",t:"Level",d:"2–3 m",deg:0},tip:"Squeeze in, tallest friend in the middle, arms on each other’s shoulders, lean in. Hold the phone a bit above eye level for a flattering group angle."},
+{n:"👯 Walk",vb:"-10 0 120 200",g:[[-25,0],[25,0]],j:P({kL:[38,146],fL:[30,186],kR:[63,142],fR:[70,180],eL:[28,72],hL:[26,98],eR:[72,78],hR:[74,102]}),cam:{h:"Waist height",t:"Slight low angle",d:"3 m",deg:6},tip:"Walk side by side toward the camera, talking and laughing, not looking at the lens. Burst mode, pick the best frame."}
+];
+const $=id=>document.getElementById(id);
+let cur=0,facing="user",stream=null,grid=true,ghost=true,tiltOn=false,timer=0,beta=null;
+function fig(p,c,w){return (p.g||[[0,0]]).map(([d,m])=>`<g transform="${m?`translate(${100+d} 0) scale(-1 1)`:`translate(${d} 0)`}">${fig1(p,c,w)}</g>`).join('')}
+function fig1(p,col,w){const j=p.j,L=(a,b)=>`<line x1="${j[a][0]}" y1="${j[a][1]}" x2="${j[b][0]}" y2="${j[b][1]}"/>`;
+return `<g stroke="${col}" stroke-width="${w}" stroke-linecap="round" fill="none"><circle cx="${j.h[0]}" cy="${j.h[1]}" r="11"/>${L("h","n")}${L("sL","sR")}${L("sL","eL")}${L("eL","hL")}${L("sR","eR")}${L("eR","hR")}${L("n","pL")}${L("n","pR")}${L("pL","pR")}${L("pL","kL")}${L("kL","fL")}${L("pR","kR")}${L("kR","fR")}${p.ph?`<rect x="${p.ph[0]-4}" y="${p.ph[1]-7}" width="8" height="14" rx="1.5" fill="${col}" stroke="none"/>`:""}</g>`}
+function drawOv(){const p=POSES[cur],o=$("ov");let g="";
+if(grid)g=`<g stroke="rgba(255,255,255,.35)" stroke-width="1"><line x1="33.3%" y1="0" x2="33.3%" y2="100%"/><line x1="66.6%" y1="0" x2="66.6%" y2="100%"/><line x1="0" y1="33.3%" x2="100%" y2="33.3%"/><line x1="0" y1="66.6%" x2="100%" y2="66.6%"/></g>`;
+o.setAttribute("viewBox",null);o.innerHTML=g+(ghost?`<svg x="15%" y="6%" width="70%" height="88%" viewBox="${p.vb}" preserveAspectRatio="xMidYMid meet">${fig(p,"rgba(255,255,255,.85)",2.6)}</svg>`:"")+coachSvg}
+function drawTip(){const p=POSES[cur];$("tip").innerHTML=`<b>${p.n}</b><div>${p.tip}</div><div class="chips"><span>📏 ${p.cam.h}</span><span>📐 ${p.cam.t}</span><span>↔ ${p.cam.d}</span></div>`;
+document.querySelectorAll(".pc").forEach((e,i)=>e.classList.toggle("on",i==cur))}
+function build(){$("list").innerHTML=POSES.map((p,i)=>`<div class="pc" data-i="${i}"><svg viewBox="${p.vb}">${fig(p,"var(--acc)",4)}</svg>${p.n}</div>`).join("");
+$("list").onclick=e=>{const c=e.target.closest(".pc");if(c){cur=+c.dataset.i;drawOv();drawTip();updTilt();if(POSES[cur].m&&facing=="user"&&stream){facing="environment";cam()}}}}
+async function cam(){try{if(stream)stream.getTracks().forEach(t=>t.stop());
+stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080}},audio:false});
+const v=$("v");v.srcObject=stream;applyZoom();$("msg").style.display="none"}
+catch(e){$("err").textContent="Camera not available: "+(e.message||e)+" — open in the Claude app browser or allow camera access."}}
+function updTilt(){const el=$("tilt");if(!tiltOn){el.textContent="Tilt guide off";el.classList.remove("ok");return}
+if(beta===null){el.textContent="Move your phone…";return}
+const cmp=beta-90,t=POSES[cur].cam.deg,d=Math.round(cmp-t);
+if(Math.abs(d)<=4){el.textContent="✅ Perfect angle";el.classList.add("ok")}
+else{el.classList.remove("ok");el.textContent=(d>0?"Tilt phone down ":"Tilt phone up ")+Math.abs(d)+"°"}}
+async function tiltStart(){tiltOn=!tiltOn;if(tiltOn){try{if(typeof DeviceOrientationEvent!=="undefined"&&DeviceOrientationEvent.requestPermission){const r=await DeviceOrientationEvent.requestPermission();if(r!=="granted"){tiltOn=false}}}catch(e){tiltOn=false}
+window.addEventListener("deviceorientation",e=>{if(e.beta!==null){beta=e.beta;updTilt()}})}
+$("tilton").textContent=tiltOn?"📐 Tilt: on":"📐 Tilt guide";updTilt()}
+function snap(){const v=$("v"),c=$("cv");if(!v.videoWidth){$("nat").click();return}c.width=v.videoWidth;c.height=v.videoHeight;const x=c.getContext("2d");
+if(facing=="user"){x.translate(c.width,0);x.scale(-1,1)}x.filter=FL[fi][1]||"none";x.drawImage(v,(c.width-c.width/zoom)/2,(c.height-c.height/zoom)/2,c.width/zoom,c.height/zoom,0,0,c.width,c.height);
+$("pic").src=c.toDataURL("image/jpeg",.92);$("res").style.display="flex"}
+function shoot(){if(!timer)return snap();let n=timer;const cd=$("cd");cd.style.display="flex";cd.textContent=n;
+const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);cd.style.display="none";snap()}else cd.textContent=n},1000)}
+$("start").onclick=cam;$("flip").onclick=()=>{facing=facing=="user"?"environment":"user";cam()};
+$("gridb").onclick=()=>{grid=!grid;drawOv()};$("ghost").onclick=()=>{ghost=!ghost;drawOv()};
+$("tilton").onclick=tiltStart;$("shot").onclick=shoot;$("close").onclick=()=>$("res").style.display="none";
+$("timer").onclick=()=>{timer=timer?0:3;$("timer").textContent="⏱ 3s: "+(timer?"on":"off")};
+const FL=[["Original",""],["Warm film","sepia(.25) saturate(1.2) contrast(1.05) brightness(1.05)"],["Moody","contrast(1.2) saturate(.8) brightness(.9)"],["Soft glow","brightness(1.1) contrast(.9) saturate(1.1)"],["B&W","grayscale(1) contrast(1.15)"],["Vintage","sepia(.5) saturate(1.3) contrast(.95)"]];
+let fi=0;
+$("fl").innerHTML=FL.map((f,i)=>`<span class="fc${i?"":" on"}" data-i="${i}">${f[0]}</span>`).join("");
+$("fl").onclick=e=>{const c=e.target.closest(".fc");if(!c)return;fi=+c.dataset.i;$("v").style.filter=FL[fi][1];document.querySelectorAll(".fc").forEach((x,i)=>x.classList.toggle("on",i==fi))};
+$("guideonly").onclick=()=>{$("msg").style.display="none";$("stage").style.background="linear-gradient(160deg,#2b2540,#0e0e12)"};
+$("nat").onchange=e=>{const f=e.target.files[0];if(!f)return;$("pic").src=URL.createObjectURL(f);$("res").style.display="flex"};
+let coachOn=false,coachSvg='',zs=1,zoom=1,cl=null,ci=null;
+function applyZoom(){$('v').style.transform=(facing=='user'?'scaleX(-1) ':'')+'scale('+zoom+')'}
+function show(t){$('coach').innerHTML=t.slice(0,5).map(s=>'<div>'+s+'</div>').join('')+(zs!=zoom?'<button id="az">Apply '+zs+'× zoom</button>':'')+(zoom>1?'<button id="rz">Reset 1×</button>':'');drawOv()}
+function analyzeH(){const v=$('v');if(!v.videoWidth){coachSvg='';return show(['Tap Start live camera first, then Coach will guide you.'])}
+const st=$('stage'),W=st.clientWidth,H=st.clientHeight,va=v.videoWidth/v.videoHeight,sa=W/H;let sw=v.videoWidth,sh=v.videoHeight;if(va>sa)sw=sh*sa;else sh=sw/sa;sw/=zoom;sh/=zoom;
+const sx=(v.videoWidth-sw)/2,sy=(v.videoHeight-sh)/2,N=36,M=Math.round(N*H/W),c=cl||(cl=document.createElement('canvas'));c.width=N;c.height=M;
+const x=c.getContext('2d',{willReadFrequently:true});if(facing=='user')x.setTransform(-1,0,0,1,N,0);x.drawImage(v,sx,sy,sw,sh,0,0,N,M);
+const d=x.getImageData(0,0,N,M).data,T=N*M,L=new Float32Array(T),S=new Uint8Array(T),E=new Float32Array(T);let sum=0,sk=0;
+for(let i=0;i<T;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2];L[i]=.299*r+.587*g+.114*b;sum+=L[i];const cb=128-.169*r-.331*g+.5*b,cr=128+.5*r-.419*g-.081*b;if(cb>77&&cb<127&&cr>133&&cr<173&&L[i]>40){S[i]=1;sk++}}
+const mean=sum/T;let eb=0,ec=0,nb=0,nc=0;
+for(let y=1;y<M-1;y++)for(let a=1;a<N-1;a++){const i=y*N+a,e=Math.abs(L[i+1]-L[i-1])+Math.abs(L[i+N]-L[i-N]);E[i]=e;if(a<N*.2||a>N*.8||y<M*.15||y>M*.85){eb+=e;nb++}else{ec+=e;nc++}}
+const useS=sk>=5,idx=[];let cx=0,cy=0;
+for(let i=0;i<T;i++)if(useS?S[i]:E[i]>60){idx.push(i);cx+=i%N;cy+=(i/N|0)}
+const n=idx.length;if(n<4){coachSvg='';return show(['Can’t find a subject. Point the camera at you or your friends in good light.'])}
+cx/=n;cy/=n;let vx=0,vy=0;for(const i of idx){vx+=(i%N-cx)**2;vy+=((i/N|0)-cy)**2}
+const px=(cx+.5)/N,py=(cy+.5)/M,bh=Math.min(1,Math.sqrt(vy/n)*3.6/M),top=py-bh/2,tgt=useS?.35:.6,tp=[],m=POSES[cur];
+if(mean<75)tp.push('💡 Too dark: move near a window or lamp, avoid flash.');else if(mean>190)tp.push('💡 Too bright: step into shade.');
+if(useS){let f=0;for(const i of idx)f+=L[i];if(f/n<mean-35)tp.push('🔆 Your face is darker than the background. Turn so the light hits your face.')}
+const r=tgt/bh;zs=zoom;
+if(r>1.5){zs=Math.min(3,+(zoom*Math.min(r,2)).toFixed(1));tp.push('🔍 Subject looks small: zoom '+zs+'× or step closer.')}else if(r<.6)tp.push('🔍 Too tight: zoom out or step back for breathing room.');
+if(Math.abs(px-.5)<.1)tp.push('↔ Subject is dead-center, which feels like a plain snap. Shift the phone so you sit on the left or right third.');else if(px<.2)tp.push('⬅ You’re at the left edge: pan phone left a little.');else if(px>.8)tp.push('➡ You’re at the right edge: pan phone right a little.');
+if(top<.04)tp.push('⬆ Head touching the top: tilt phone up or step back.');else if(top>.4)tp.push('⬇ Too much empty space above: tilt phone down.');
+if(nb&&nc&&eb/nb>ec/nc*1.3&&eb/nb>25)tp.push('🧹 Busy background: use a plain wall or shift a step.');
+tp.push('🎯 Focus on the green ring. Angle: '+m.cam.h+', '+m.cam.t+'.');
+const rw=zoom/zs;coachSvg='<circle cx="'+px*100+'%" cy="'+(py-bh*.25)*100+'%" r="26" fill="none" stroke="#22c55e" stroke-width="3"/>'+(zs!=zoom?'<rect x="'+(1-rw)*50+'%" y="'+(1-rw)*50+'%" width="'+rw*100+'%" height="'+rw*100+'%" fill="none" stroke="#22c55e" stroke-width="2" stroke-dasharray="6 4"/>':'');show(tp)}
+let auto=false,okc=0;
+const CN=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+function analyze(){const v=$('v');
+if(!window.pl||!v.videoWidth){analyzeH();if(v.videoWidth)$('coach').insertAdjacentHTML('afterbegin','<div>'+(window.aiErr?'⚠ AI model failed to load (needs internet). Basic mode.':'⏳ AI model loading… basic mode for now.')+'</div>');return}
+const st=$('stage'),W=st.clientWidth,H=st.clientHeight,VW=v.videoWidth,VH=v.videoHeight,va=VW/VH,sa=W/H;let sw=VW,sh=VH;if(va>sa)sw=sh*sa;else sh=sw/sa;sw/=zoom;sh/=zoom;
+const sx=(VW-sw)/2,sy=(VH-sh)/2,fl=facing=='user';
+let res;try{res=pl.detectForVideo(v,performance.now())}catch(e){return}
+const ppl=res.landmarks.map(l=>l.map(q=>({u:fl?1-(q.x*VW-sx)/sw:(q.x*VW-sx)/sw,v:(q.y*VH-sy)/sh,vis:q.visibility??1})));
+const m=POSES[cur],tp=[],need=m.g?m.g.length:1,vh=parseFloat(m.vb.split(' ')[3]);
+if(!ppl.length){coachSvg='';return show(['👀 I can’t see a person. Step into the frame so I can see you properly.'])}
+const sp=p=>Math.hypot(p[11].u-p[12].u,p[11].v-p[12].v),P0=ppl.slice().sort((a,b)=>sp(b)-sp(a))[0];
+const A=ppl.flat().filter(q=>q.vis>.5),xs=A.map(q=>q.u),ys=A.map(q=>q.v),bx0=Math.min(...xs),bx1=Math.max(...xs),by0=Math.min(...ys),by1=Math.max(...ys),px=(bx0+bx1)/2,bh=by1-by0;
+const top=Math.min(...ppl.map(p=>p[0].v-.6*((p[11].v+p[12].v)/2-p[0].v)));
+if(ppl.length<need)tp.push('👥 This pose needs '+need+' people, I see '+ppl.length+'.');
+if(top<.03)tp.push('⬆ Head is touching the top: tilt phone up or step back.');else if(top>.25)tp.push('⬇ Too much space above your head: tilt phone down.');
+if(vh>=190&&!ppl.some(p=>(p[27].vis>.5&&p[27].v<.97)||(p[28].vis>.5&&p[28].v<.97)))tp.push('🦶 Feet are cut off: step back or tilt down. Never crop at ankles or knees.');
+const tgt=vh>=190?.78:vh>=150?.62:.5,r=tgt/bh;zs=zoom;
+if(r>1.35&&Math.abs(px-.5)<.18){zs=Math.min(3,+(zoom*Math.min(r,2)).toFixed(1));tp.push('🔍 You look small in the frame: zoom '+zs+'× or step closer.')}else if(r>1.35)tp.push('🔍 You look small: step closer.');else if(r<.7)tp.push('🔍 Too tight: zoom out or step back.');
+if(bx0<.02||bx1>.98)tp.push('↔ Body touches the side edge: pan phone or step back.');
+else if(!m.g&&m.n!='Portrait'&&Math.abs(px-.5)<.08)tp.push('↔ You’re dead-center. Pan the phone a little so you sit on a third (more aesthetic).');
+const nz=P0[0],c=cl||(cl=document.createElement('canvas'));c.width=24;c.height=32;const x=c.getContext('2d',{willReadFrequently:true});if(fl)x.setTransform(-1,0,0,1,24,0);x.drawImage(v,sx,sy,sw,sh,0,0,24,32);
+const d=x.getImageData(0,0,24,32).data;let s=0;for(let i=0;i<d.length;i+=4)s+=.299*d[i]+.587*d[i+1]+.114*d[i+2];const mean=s/768,fi=(Math.min(31,Math.max(0,Math.round(nz.v*32)))*24+Math.min(23,Math.max(0,Math.round(nz.u*24))))*4,face=.299*d[fi]+.587*d[fi+1]+.114*d[fi+2];
+if(mean<75)tp.push('💡 Too dark: move near a window or lamp, avoid flash.');else if(mean>190)tp.push('💡 Too bright: step into shade.');else if(face<mean-35&&face<110)tp.push('🔆 Your face is darker than the background: turn so light hits your face.');
+let sc=null;
+if(!m.g){const p=P0,ls=(a,b)=>p[a].u<=p[b].u?[a,b]:[b,a],elb=ls(13,14),wr=ls(15,16),kn=ls(25,26),an=ls(27,28),j=m.j;
+const sm=[(p[11].u+p[12].u)/2*W,(p[11].v+p[12].v)/2*H],hm=[(p[23].u+p[24].u)/2*W,(p[23].v+p[24].v)/2*H],T=Math.hypot(hm[0]-sm[0],hm[1]-sm[1]);
+const ts=[(j.sL[0]+j.sR[0])/2,(j.sL[1]+j.sR[1])/2],th=[(j.pL[0]+j.pR[0])/2,(j.pL[1]+j.pR[1])/2],TT=Math.hypot(th[0]-ts[0],th[1]-ts[1]);
+if(p[11].vis>.5&&p[12].vis>.5&&p[23].vis>.5&&p[24].vis>.5&&T>20){
+const tj=[['elbow','left',elb[0],j.eL],['elbow','right',elb[1],j.eR],['hand','left',wr[0],j.hL],['hand','right',wr[1],j.hR],['knee','left',kn[0],j.kL],['knee','right',kn[1],j.kR],['foot','left',an[0],j.fL],['foot','right',an[1],j.fR]];
+let tot=0,n=0,w=null,wd=0;
+for(const [nm,sd,id,t] of tj){const q=p[id];if(q.vis<.5)continue;const dx=(t[0]-ts[0])/TT-(q.u*W-sm[0])/T,dy=(t[1]-ts[1])/TT-(q.v*H-sm[1])/T,e=Math.hypot(dx,dy);tot+=e;n++;if(e>wd){wd=e;w=[nm,sd,dx,dy]}}
+if(n>=3){sc=Math.max(0,Math.round((1-tot/n/.7)*100));
+if(sc>=85)tp.unshift('✅ Pose match '+sc+'%: looks great, take the shot!');
+else tp.unshift('🧍 Pose match '+sc+'%: move your '+w[1]+' '+w[0]+(fl?' ':' (on screen) ')+(Math.abs(w[3])>Math.abs(w[2])?(w[3]<0?'higher':'lower'):(w[2]<0?'more to the left':'more to the right'))+'.')}}}
+if(auto&&sc!==null&&sc>=85&&$('res').style.display!='flex'){if(++okc>=3){okc=0;shoot()}}else okc=0;
+tp.push('📐 Angle: '+m.cam.h+', '+m.cam.t+'.');
+let svg='';for(const p of ppl)for(const [a,b] of CN)if(p[a].vis>.5&&p[b].vis>.5)svg+='<line x1="'+p[a].u*100+'%" y1="'+p[a].v*100+'%" x2="'+p[b].u*100+'%" y2="'+p[b].v*100+'%" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/>';
+svg+='<circle cx="'+nz.u*100+'%" cy="'+nz.v*100+'%" r="26" fill="none" stroke="#22c55e" stroke-width="3"/>';
+const rw=zoom/zs;if(zs!=zoom)svg+='<rect x="'+(1-rw)*50+'%" y="'+(1-rw)*50+'%" width="'+rw*100+'%" height="'+rw*100+'%" fill="none" stroke="#22c55e" stroke-width="2" stroke-dasharray="6 4"/>';
+coachSvg=svg;show(tp);$('coach').insertAdjacentHTML('beforeend','<button id="au">'+(auto?'🤖 Auto-shot ON':'🤖 Auto-shot')+'</button>')}
+$('coachb').onclick=()=>{coachOn=!coachOn;$('coach').style.display=coachOn?'block':'none';clearInterval(ci);if(coachOn){analyze();ci=setInterval(analyze,450)}else{coachSvg='';drawOv()}};
+$('coach').onclick=e=>{if(e.target.id=='au')auto=!auto;if(e.target.id=='az'){zoom=zs;applyZoom()}if(e.target.id=='rz'){zoom=1;applyZoom()}};
+build();drawOv();drawTip();updTilt();
+</script><script type="module">
+import {FilesetResolver,PoseLandmarker} from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+try{const f=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+const o=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:d},runningMode:'VIDEO',numPoses:4});
+try{window.pl=await PoseLandmarker.createFromOptions(f,o('GPU'))}catch(e){window.pl=await PoseLandmarker.createFromOptions(f,o('CPU'))}}
+catch(e){window.aiErr=String(e)}
+</script>
+</body></html>
